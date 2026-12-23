@@ -1,0 +1,1 @@
+"""Afterclass backend application package."""
