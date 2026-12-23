@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Protocol
 
+from app.models.analysis import LectureAnalysis
 from app.models.lecture import Lecture, LectureStatus, TranscriptSegment
 
 
@@ -54,6 +55,18 @@ class LectureRepository(Protocol):
 
     async def get_transcript_segments(self, lecture_id: str) -> list[TranscriptSegment]:
         """Return ordered transcript segments for a lecture."""
+
+    async def create_analysis(self, analysis: LectureAnalysis) -> LectureAnalysis:
+        """Persist one immutable, validated lecture-analysis run."""
+
+    async def get_latest_analysis(self, lecture_id: str) -> LectureAnalysis | None:
+        """Return the newest persisted analysis run for a lecture, if any."""
+
+    async def list_analyses(self, lecture_id: str) -> list[LectureAnalysis]:
+        """Return immutable analysis runs for a lecture, newest first."""
+
+    async def get_analysis(self, lecture_id: str, analysis_id: str) -> LectureAnalysis | None:
+        """Return one analysis run scoped to its lecture, if it exists."""
 
     async def delete_lecture(self, lecture_id: str) -> bool:
         """Delete a lecture and its transcript segments. Returns True if deleted."""

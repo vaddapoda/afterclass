@@ -5,6 +5,7 @@ from pathlib import Path
 
 import aiosqlite
 
+from app.models.analysis import LectureAnalysis
 from app.models.lecture import Lecture, LectureStatus, TranscriptSegment
 
 _SCHEMA_SQL = """
@@ -48,6 +49,23 @@ CREATE TABLE IF NOT EXISTS transcript_segments (
 
 CREATE INDEX IF NOT EXISTS idx_transcript_segments_lecture_order
     ON transcript_segments (lecture_id, segment_index ASC);
+
+CREATE TABLE IF NOT EXISTS lecture_analyses (
+    id TEXT PRIMARY KEY,
+    lecture_id TEXT NOT NULL,
+    schema_version TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    llm_provider TEXT NOT NULL,
+    llm_model TEXT NOT NULL,
+    transcript_sha256 TEXT NOT NULL,
+    source_segment_count INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    FOREIGN KEY (lecture_id) REFERENCES lectures (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_lecture_analyses_lecture_created
+    ON lecture_analyses (lecture_id, created_at DESC);
 """
 
 _SEGMENT_DIAGNOSTIC_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -106,6 +124,21 @@ def _row_to_segment(row: aiosqlite.Row) -> TranscriptSegment:
         avg_logprob=row["avg_logprob"],
         no_speech_prob=row["no_speech_prob"],
         compression_ratio=row["compression_ratio"],
+    )
+
+
+def _row_to_analysis(row: aiosqlite.Row) -> LectureAnalysis:
+    return LectureAnalysis(
+        id=row["id"],
+        lecture_id=row["lecture_id"],
+        schema_version=row["schema_version"],
+        prompt_version=row["prompt_version"],
+        llm_provider=row["llm_provider"],
+        llm_model=row["llm_model"],
+        transcript_sha256=row["transcript_sha256"],
+        source_segment_count=row["source_segment_count"],
+        created_at=_iso_to_dt(row["created_at"]) or datetime.now(tz=UTC),
+        content_json=row["content_json"],
     )
 
 
@@ -326,6 +359,71 @@ class SQLiteLectureRepository:
         ) as cursor:
             rows = await cursor.fetchall()
         return [_row_to_segment(row) for row in rows]
+
+    async def create_analysis(self, analysis: LectureAnalysis) -> LectureAnalysis:
+        conn = self._require_conn()
+        await conn.execute(
+            """
+            INSERT INTO lecture_analyses (
+                id, lecture_id, schema_version, prompt_version, llm_provider, llm_model,
+                transcript_sha256, source_segment_count, created_at, content_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                analysis.id,
+                analysis.lecture_id,
+                analysis.schema_version,
+                analysis.prompt_version,
+                analysis.llm_provider,
+                analysis.llm_model,
+                analysis.transcript_sha256,
+                analysis.source_segment_count,
+                _dt_to_iso(analysis.created_at),
+                analysis.content_json,
+            ),
+        )
+        await conn.commit()
+        return analysis
+
+    async def get_latest_analysis(self, lecture_id: str) -> LectureAnalysis | None:
+        conn = self._require_conn()
+        async with conn.execute(
+            """
+            SELECT * FROM lecture_analyses
+            WHERE lecture_id = ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """,
+            (lecture_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return _row_to_analysis(row) if row is not None else None
+
+    async def list_analyses(self, lecture_id: str) -> list[LectureAnalysis]:
+        conn = self._require_conn()
+        async with conn.execute(
+            """
+            SELECT * FROM lecture_analyses
+            WHERE lecture_id = ?
+            ORDER BY created_at DESC, id DESC
+            """,
+            (lecture_id,),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [_row_to_analysis(row) for row in rows]
+
+    async def get_analysis(self, lecture_id: str, analysis_id: str) -> LectureAnalysis | None:
+        conn = self._require_conn()
+        async with conn.execute(
+            """
+            SELECT * FROM lecture_analyses
+            WHERE lecture_id = ? AND id = ?
+            """,
+            (lecture_id, analysis_id),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return _row_to_analysis(row) if row is not None else None
 
     async def delete_lecture(self, lecture_id: str) -> bool:
         conn = self._require_conn()

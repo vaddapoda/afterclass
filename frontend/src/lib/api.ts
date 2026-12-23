@@ -71,6 +71,117 @@ export interface TranscriptionJobResponse {
   message: string;
 }
 
+export type ClaimKind =
+  | "explicit_statement"
+  | "allegation"
+  | "example"
+  | "speculation"
+  | "inference";
+
+export interface SourceReference {
+  segment_ids: string[];
+  start_time: number;
+  end_time: number;
+}
+
+export interface GroundedClaim {
+  text: string;
+  kind: ClaimKind;
+  sources: SourceReference[];
+}
+
+export interface GroundedSubtopic {
+  title: string;
+  sources: SourceReference[];
+}
+
+export interface GroundedTopic {
+  title: string;
+  sources: SourceReference[];
+  subtopics: GroundedSubtopic[];
+  claims: GroundedClaim[];
+}
+
+export interface GroundedDefinition {
+  term: string;
+  explanation: string;
+  kind: ClaimKind;
+  sources: SourceReference[];
+}
+
+export interface GroundedConcept {
+  title: string;
+  explanation: string;
+  kind: ClaimKind;
+  sources: SourceReference[];
+  examples: GroundedClaim[];
+}
+
+export interface GroundedRelationship {
+  source_concept: string;
+  target_concept: string;
+  description: string;
+  relationship_kind: "dependency" | "comparison" | "causal" | "other";
+  kind: ClaimKind;
+  sources: SourceReference[];
+}
+
+export interface GroundedFormulaVariable {
+  symbol: string;
+  description: string | null;
+  units: string | null;
+  sources: SourceReference[];
+}
+
+export interface GroundedFormula {
+  expression: string;
+  transcription_status: "complete" | "uncertain" | "incomplete";
+  uncertainty_note: string | null;
+  sources: SourceReference[];
+  variables: GroundedFormulaVariable[];
+  usage: GroundedClaim[];
+}
+
+export type GroundedExamRelevanceItem = GroundedClaim;
+
+export interface GroundedExamRelevance {
+  explicit_hints: GroundedExamRelevanceItem[];
+  emphasized_topics: GroundedExamRelevanceItem[];
+  important_material: GroundedExamRelevanceItem[];
+  inferred_potential_relevance: GroundedExamRelevanceItem[];
+}
+
+export interface LectureAnalysisContent {
+  overview: GroundedClaim[];
+  summary: GroundedClaim[];
+  topics: GroundedTopic[];
+  key_explanations: GroundedClaim[];
+  definitions: GroundedDefinition[];
+  concepts: GroundedConcept[];
+  relationships: GroundedRelationship[];
+  formulas: GroundedFormula[];
+  exam_relevance: GroundedExamRelevance;
+}
+
+export interface LectureAnalysisMetadata {
+  id: string;
+  lecture_id: string;
+  schema_version: string;
+  prompt_version: string;
+  llm_provider: string;
+  llm_model: string;
+  transcript_sha256: string;
+  source_segment_count: number;
+  created_at: string;
+}
+
+export interface LectureAnalysis extends LectureAnalysisMetadata, LectureAnalysisContent {}
+
+export interface LectureAnalysisListResponse {
+  analyses: LectureAnalysisMetadata[];
+  total: number;
+}
+
 interface ErrorEnvelope {
   error?: {
     code?: string;
@@ -169,6 +280,82 @@ export async function startTranscription(
     throw await parseErrorResponse(response);
   }
   return (await response.json()) as TranscriptionJobResponse;
+}
+
+export async function getLatestAnalysis(
+  lectureId: string,
+  signal?: AbortSignal,
+): Promise<LectureAnalysis> {
+  const response = await fetch(
+    `${config.apiBaseUrl}/api/v1/lectures/${encodeURIComponent(lectureId)}/analysis`,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as LectureAnalysis;
+}
+
+export async function createAnalysis(lectureId: string): Promise<LectureAnalysis> {
+  const response = await fetch(
+    `${config.apiBaseUrl}/api/v1/lectures/${encodeURIComponent(lectureId)}/analysis`,
+    {
+      method: "POST",
+      headers: { Accept: "application/json" },
+    },
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as LectureAnalysis;
+}
+
+export async function listAnalyses(
+  lectureId: string,
+  signal?: AbortSignal,
+): Promise<LectureAnalysisListResponse> {
+  const response = await fetch(
+    `${config.apiBaseUrl}/api/v1/lectures/${encodeURIComponent(lectureId)}/analyses`,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as LectureAnalysisListResponse;
+}
+
+export async function getAnalysis(
+  lectureId: string,
+  analysisId: string,
+  signal?: AbortSignal,
+): Promise<LectureAnalysis> {
+  const response = await fetch(
+    `${config.apiBaseUrl}/api/v1/lectures/${encodeURIComponent(lectureId)}/analyses/${encodeURIComponent(analysisId)}`,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return (await response.json()) as LectureAnalysis;
 }
 
 export async function deleteLecture(lectureId: string): Promise<void> {

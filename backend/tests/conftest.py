@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
+from app.services.llm.base import LLMResponse
 from app.services.transcription.base import (
     TranscriptionError,
     TranscriptionMetrics,
@@ -76,6 +77,41 @@ class FakeTranscriptionProvider:
         )
 
 
+class FakeLLMProvider:
+    """Deterministic in-memory LLMProvider for analysis API tests."""
+
+    def __init__(self, content: str | None = None) -> None:
+        self.content = content or (
+            '{"overview":[{"text":"The lecture introduces modular monolith architecture.",'
+            '"kind":"explicit_statement","sources":[{"segment_ids":["SOURCE_0"]}]}],'
+            '"summary":[{"text":"The speaker says the architecture is covered today.",'
+            '"kind":"explicit_statement","sources":[{"segment_ids":["SOURCE_1"]}]}],'
+            '"topics":[{"title":"Modular monolith architecture",'
+            '"sources":[{"segment_ids":["SOURCE_1"]}],"subtopics":[],'
+            '"claims":[{"text":"It is the main subject of this lecture.",'
+            '"kind":"explicit_statement","sources":[{"segment_ids":["SOURCE_1"]}]}]}],'
+            '"key_explanations":[]}'
+        )
+        self.calls: list[tuple[str, str | None, float]] = []
+
+    @property
+    def provider_name(self) -> str:
+        return "fake_llm"
+
+    @property
+    def model_name(self) -> str:
+        return "fake-analysis-model"
+
+    async def generate(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+        temperature: float = 0.2,
+    ) -> LLMResponse:
+        self.calls.append((prompt, system_prompt, temperature))
+        return LLMResponse(content=self.content, model=self.model_name)
+
+
 @pytest.fixture
 def test_settings(tmp_path: Path) -> Settings:
     """Return isolated test settings independent from any local .env or storage dir."""
@@ -100,11 +136,21 @@ def fake_provider() -> FakeTranscriptionProvider:
 
 
 @pytest.fixture
+def fake_llm_provider() -> FakeLLMProvider:
+    return FakeLLMProvider()
+
+
+@pytest.fixture
 def client(
     test_settings: Settings,
     fake_provider: FakeTranscriptionProvider,
+    fake_llm_provider: FakeLLMProvider,
 ) -> Generator[TestClient, None, None]:
     """Yield a FastAPI TestClient wired with isolated storage and fake STT."""
-    app = create_app(settings=test_settings, transcription_provider=fake_provider)
+    app = create_app(
+        settings=test_settings,
+        transcription_provider=fake_provider,
+        llm_provider=fake_llm_provider,
+    )
     with TestClient(app) as test_client:
         yield test_client

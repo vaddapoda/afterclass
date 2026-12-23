@@ -53,7 +53,7 @@ flowchart LR
 | `lib/config.ts` | Public environment configuration (`NEXT_PUBLIC_API_URL`). |
 | `lib/api.ts` | Typed HTTP client helpers for calling the FastAPI backend. |
 
-In later phases, browser-side audio recording, transcript viewing, citation display, and interactive flashcard/quiz views will build on this shell.
+The current workspace includes lecture upload, library/status views, timestamped transcript navigation, structured analysis, and source-reference navigation. Later phases extend this workspace with document retrieval, Q&A, voice, and revision features.
 
 ### Backend (`backend/app/`)
 
@@ -66,9 +66,9 @@ In later phases, browser-side audio recording, transcript viewing, citation disp
 | `api/router.py` | Aggregates versioned route modules under `API_V1_PREFIX` (default `/api/v1`). |
 | `api/routes/` | Thin HTTP handlers responsible for validation, auth/deps, and delegating to services. |
 | `schemas/` | Pydantic request/response DTOs representing the external HTTP contract. |
-| `models/` | *Planned:* Persistence models (SQLAlchemy ORM) and core domain entities. Kept separate from HTTP schemas. |
-| `services/` | *Planned:* Business logic orchestration and abstract provider interfaces (LLM, STT, embeddings, storage). |
-| `processors/` | *Planned:* Stateless media/text pipeline stages (audio preprocessing, transcription, chunking, embedding prep). |
+| `models/` | Domain entities for lectures, transcript segments, and immutable analysis runs. |
+| `services/` | Business orchestration for lectures, transcription, storage, LLM providers, and source-grounded intelligence. |
+| `processors/` | Audio validation and media metadata probing. Transcript chunking currently lives under `services/intelligence/`. |
 
 > **Dependency direction:** `api/routes` → `services` → `processors` / `models` / provider adapters. Core utilities (`core/`) may be imported by any layer.
 
@@ -156,7 +156,7 @@ Providers will be selected purely through environment configuration and construc
 
 ---
 
-## 8. Phase 2 Implementation Notes (Audio Ingestion & Local Transcription)
+## 8. Implemented Foundations: Audio Ingestion & Local Transcription
 
 - **Metadata persistence:** `app/repositories/base.py` defines the async `LectureRepository` `Protocol`. Phase 2 uses `SQLiteLectureRepository` (`aiosqlite` with WAL mode, `PRAGMA foreign_keys = ON`, and `ON DELETE CASCADE` on `transcript_segments`). Migrating to PostgreSQL later requires adding a `PostgresLectureRepository` without changing routes or services.
 - **Safe streaming uploads:** `AudioStorageService` streams multipart uploads to disk in configurable chunks (`UPLOAD_CHUNK_SIZE_BYTES`, default 1 MB), enforces `MAX_UPLOAD_SIZE_BYTES` mid-stream, cleans up partial files on any failure, stores files exclusively as `<lecture_id>.<ext>`, and guards all path operations against traversal.
@@ -168,8 +168,21 @@ Providers will be selected purely through environment configuration and construc
 
 ## 9. Evolution Roadmap
 
-1. **Phase 1 — Foundation (complete):** Repo structure, FastAPI backend skeleton, health endpoints, config/logging/error handling, Next.js + TypeScript + Tailwind frontend shell, architecture docs, automated tests.
-2. **Phase 2 — Lecture Audio Ingestion & Local Transcription (complete):** Streaming upload API, SQLite repository abstraction, `MLXWhisperProvider`, sequential background job runner, timestamped transcript model, and Next.js upload/status/transcript workspace.
-3. **Phase 3 — PostgreSQL, Docker & Course Organization:** Docker Compose for PostgreSQL + Qdrant, `PostgresLectureRepository` + Alembic migrations, readiness checks in `/api/v1/health`, course/lecture grouping.
-4. **Phase 4 — Embeddings, RAG & Voice Q&A:** Chunking, Sentence Transformers embeddings, Qdrant indexing, `LLMProvider` abstraction, grounded chat & voice Q&A with timestamp citations.
-5. **Phase 5 — Study Artifacts & Scaling:** Notes, quizzes, flashcards with structured Pydantic outputs; introduce Redis + Celery workers for resilient multi-worker background processing.
+The roadmap below reflects the current product direction. The implemented application remains a local-first modular monolith; PostgreSQL, Qdrant, Redis, Celery, and cloud deployment are not prerequisites for the next learning features.
+
+1. **Phase 1 — Foundation (complete):** FastAPI and Next.js application structure, configuration, logging, request IDs, error handling, documentation, and automated tests.
+2. **Phase 2 — Lecture Audio Ingestion & Local Transcription (complete):** Validated audio uploads, local storage, SQLite persistence, background transcription with MLX Whisper, job recovery, timestamped transcript segments, and the upload/transcript UI.
+3. **Phase 3 — Lecture Intelligence & Learning Workspace (implemented in the current working tree):** Provider-independent LLM interface with Ollama, timestamp-preserving transcript chunking, structured source-grounded analysis, definitions/concepts/relationships/formulas, exam-relevance classification, immutable analysis history, and the integrated library/transcript/analysis workspace. The analysis service currently sends all transcript chunks in one LLM request; context budgeting or hierarchical synthesis is still needed for very long lectures.
+4. **Phase 4 — Knowledge Base & Document Intelligence:** PDF ingestion, document parsing, chunking, embeddings, retrieval across lectures and documents, and source-grounded citations. Integrate these capabilities into the existing workspace rather than rebuilding the frontend.
+5. **Phase 5 — AI Learning Companion:** Grounded text Q&A over the student's lectures and documents, follow-up questions, conversation history, and citation navigation.
+6. **Phase 6 — Voice Interaction:** Voice input/output, streaming responses, interruption handling, and latency/reliability improvements.
+7. **Phase 7 — Active Revision:** Quiz and flashcard generation, answer evaluation, spaced revision, and progress tracking.
+8. **Phase 8 — Production Readiness:** Authentication/accounts, authorization, security hardening, backups, deployment, performance, observability, and reliability. Introduce external infrastructure only where measured needs justify it.
+
+### Current Phase 3 boundaries
+
+- Analysis runs are immutable and retain prompt/schema versions, provider/model metadata, a transcript SHA-256 fingerprint, and source segment count.
+- The backend validates model-provided segment IDs against the lecture transcript and derives citation timestamps from the stored segments. Model-generated timestamps are not trusted.
+- Historical analysis payloads remain readable when newer knowledge fields are absent; those fields default to empty collections.
+- Analysis output is grounded in the transcript, not an external textbook or syllabus. Exam-relevance categories distinguish direct lecturer hints from analytical emphasis and model inference.
+- The current implementation does not yet provide PDF ingestion, embeddings, cross-lecture retrieval, conversational Q&A, or voice interaction.

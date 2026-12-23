@@ -96,26 +96,29 @@ export function AudioUpload({ onUploaded }: AudioUploadProps) {
   return (
     <section
       aria-label="Upload lecture audio"
-      className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+      className="border-y border-[#ded9d0] bg-[#eee7dc] p-6 sm:p-8"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-            Upload lecture recording
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#a75a3b]">
+            Add a recording
+          </p>
+          <h2 className="mt-1 font-serif text-2xl text-[#24211d]">
+            Begin with the lecture as it happened.
           </h2>
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs text-[#70695f]">
             Supported: {ALLOWED_EXTENSIONS.map((e) => e.toUpperCase()).join(", ")} · Max{" "}
             {MAX_UPLOAD_MB} MB
           </p>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-600 select-none dark:text-zinc-300">
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-[#625d54] select-none">
           <input
             type="checkbox"
             checked={autoTranscribe}
             disabled={isUploading}
             onChange={(e) => setAutoTranscribe(e.target.checked)}
-            className="h-3.5 w-3.5 rounded border-zinc-300 accent-zinc-900 dark:accent-zinc-100"
+            className="h-3.5 w-3.5 border-[#b9b1a6] accent-[#a75a3b]"
           />
           Transcribe immediately after upload
         </label>
@@ -139,10 +142,10 @@ export function AudioUpload({ onUploaded }: AudioUploadProps) {
             inputRef.current?.click();
           }
         }}
-        className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-9 text-center transition-colors ${
+        className={`flex flex-col items-center justify-center border-2 border-dashed px-6 py-9 text-center transition-colors ${
           isDragging
-            ? "border-zinc-900 bg-zinc-50 dark:border-zinc-200 dark:bg-zinc-800/60"
-            : "border-zinc-300 bg-zinc-50/60 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-950/40 dark:hover:border-zinc-600"
+            ? "border-[#a75a3b] bg-[#fffaf3]"
+            : "border-[#b9b1a6] bg-[#f7f4ed] hover:border-[#a75a3b]"
         } ${isUploading ? "cursor-wait opacity-80" : "cursor-pointer"}`}
       >
         <input
@@ -157,26 +160,26 @@ export function AudioUpload({ onUploaded }: AudioUploadProps) {
 
         {isUploading ? (
           <div className="w-full max-w-sm space-y-2.5">
-            <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+            <p className="truncate text-sm font-medium text-[#24211d]">
               Uploading {activeFileName}…
             </p>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div className="h-2 w-full overflow-hidden bg-[#d9d3c8]">
               <div
-                className="h-full rounded-full bg-zinc-900 transition-all duration-150 dark:bg-zinc-100"
+                className="h-full bg-[#a75a3b] transition-all duration-150"
                 style={{ width: `${progress}%` }}
               />
             </div>
-            <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="font-mono text-xs text-[#70695f]">
               {progress}%
             </p>
           </div>
         ) : (
           <>
-            <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+            <p className="text-sm font-medium text-[#24211d]">
               Drag and drop an audio file here, or{" "}
               <span className="underline underline-offset-2">browse</span>
             </p>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs text-[#70695f]">
               Files are stored locally on your machine and transcribed with MLX Whisper.
             </p>
           </>
@@ -186,7 +189,7 @@ export function AudioUpload({ onUploaded }: AudioUploadProps) {
       {error && (
         <p
           role="alert"
-          className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300"
+          className="mt-3 border border-[#d7a28b] bg-[#fff5ee] px-3.5 py-2 text-xs text-[#7f351f]"
         >
           {error}
         </p>

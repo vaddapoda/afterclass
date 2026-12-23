@@ -1,27 +1,24 @@
-import { ApiStatus } from "@/components/api-status";
 import { LecturesWorkspace } from "@/components/lectures-workspace";
 
 export default function Home() {
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-8 px-6 py-10">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <span className="inline-flex items-center rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-            Phase 2 · Lecture Ingestion &amp; Transcription
-          </span>
-          <h1 className="text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl dark:text-zinc-50">
-            Afterclass
-          </h1>
-          <p className="max-w-2xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
-            Upload lecture recordings, transcribe them locally on Apple Silicon
-            with MLX Whisper, and review timestamped transcripts.
-          </p>
+    <main className="min-h-screen bg-[#f7f5f0] text-[#24211d]">
+      <header className="border-b border-[#ded9d0] bg-[#f7f5f0]/95">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-6 px-5 py-5 sm:px-8 lg:px-10">
+          <a href="#library" className="group flex items-baseline gap-3">
+            <span className="inline-flex h-7 w-7 items-center justify-center bg-[#a75a3b] font-serif text-lg text-[#fffdf8]">A</span>
+            <span className="font-serif text-2xl tracking-[-0.05em] text-[#24211d]">Afterclass</span>
+          </a>
+          <nav className="hidden items-center gap-6 text-xs font-semibold uppercase tracking-[0.13em] text-[#625d54] sm:flex" aria-label="Main navigation">
+            <a className="hover:text-[#a75a3b]" href="#library">Library</a>
+            <a className="hover:text-[#a75a3b]" href="#upload">Add lecture</a>
+          </nav>
+          <a href="#upload" className="bg-[#24211d] px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#fffdf8] transition-colors hover:bg-[#a75a3b]">Add lecture</a>
         </div>
       </header>
-
-      <LecturesWorkspace />
-
-      <ApiStatus />
+      <div className="mx-auto w-full max-w-7xl px-5 py-10 sm:px-8 lg:px-10 lg:py-14">
+        <LecturesWorkspace />
+      </div>
     </main>
   );
 }

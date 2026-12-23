@@ -16,7 +16,10 @@ from app.core.logging import configure_logging, request_id_ctx
 from app.repositories.base import LectureRepository
 from app.repositories.sqlite import SQLiteLectureRepository
 from app.schemas.health import LivenessResponse
+from app.services.intelligence.analysis import LectureAnalysisService
 from app.services.lectures import LectureService, TranscriptionJobRunner
+from app.services.llm.base import LLMProvider
+from app.services.llm.factory import build_llm_provider
 from app.services.storage import AudioStorageService
 from app.services.transcription.base import TranscriptionProvider
 from app.services.transcription.factory import build_transcription_provider
@@ -57,11 +60,12 @@ def create_app(
     *,
     repository: LectureRepository | None = None,
     transcription_provider: TranscriptionProvider | None = None,
+    llm_provider: LLMProvider | None = None,
 ) -> FastAPI:
     """Create and configure a FastAPI application instance.
 
-    Accepting optional ``settings``, ``repository``, and ``transcription_provider``
-    arguments makes it straightforward to inject fakes in automated tests.
+    Accepting optional providers and a repository makes it straightforward to inject
+    deterministic fakes in automated tests.
     """
     resolved_settings = settings or get_settings()
     configure_logging(level=resolved_settings.log_level, log_format=resolved_settings.log_format)
@@ -75,6 +79,7 @@ def create_app(
         chunk_size_bytes=resolved_settings.upload_chunk_size_bytes,
     )
     stt_provider = transcription_provider or build_transcription_provider(resolved_settings)
+    resolved_llm_provider = llm_provider or build_llm_provider(resolved_settings)
     job_runner = TranscriptionJobRunner(
         repository=lecture_repository,
         storage=audio_storage,
@@ -86,6 +91,10 @@ def create_app(
         repository=lecture_repository,
         storage=audio_storage,
         job_runner=job_runner,
+    )
+    lecture_analysis_service = LectureAnalysisService(
+        repository=lecture_repository,
+        llm_provider=resolved_llm_provider,
     )
 
     app = FastAPI(
@@ -100,8 +109,10 @@ def create_app(
     app.state.lecture_repository = lecture_repository
     app.state.audio_storage = audio_storage
     app.state.transcription_provider = stt_provider
+    app.state.llm_provider = resolved_llm_provider
     app.state.job_runner = job_runner
     app.state.lecture_service = lecture_service
+    app.state.lecture_analysis_service = lecture_analysis_service
 
     # Ensure tests and routes calling Depends(get_settings) receive the injected settings.
     if settings is not None:

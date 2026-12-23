@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  ApiError,
   getTranscript,
   type Lecture,
   type TranscriptResponse,
@@ -14,6 +13,7 @@ interface TranscriptViewerProps {
   lecture: Lecture | null;
   actionPending: boolean;
   actionError: string | null;
+  focusSegmentId: string | null;
   onStartTranscription: (lectureId: string) => void;
 }
 
@@ -21,6 +21,7 @@ export function TranscriptViewer({
   lecture,
   actionPending,
   actionError,
+  focusSegmentId,
   onStartTranscription,
 }: TranscriptViewerProps) {
   const [fetchState, setFetchState] = useState<{
@@ -28,246 +29,136 @@ export function TranscriptViewer({
     transcript: TranscriptResponse | null;
     error: string | null;
   } | null>(null);
+  const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
 
   const lectureId = lecture?.id ?? null;
-  const lectureStatus = lecture?.status ?? null;
-  const completedAt = lecture?.transcription_completed_at ?? null;
   const requestKey =
-    lectureId && lectureStatus === "completed"
-      ? `${lectureId}:${completedAt ?? ""}`
+    lectureId && lecture?.status === "completed"
+      ? `${lectureId}:${lecture.transcription_completed_at ?? ""}`
       : null;
 
   useEffect(() => {
-    if (!requestKey || !lectureId) {
-      return;
-    }
-
+    if (!requestKey || !lectureId) return;
+    const activeLectureId = lectureId;
+    const activeRequestKey = requestKey;
     const controller = new AbortController();
     async function load() {
       try {
-        const data = await getTranscript(lectureId!, controller.signal);
+        const data = await getTranscript(activeLectureId, controller.signal);
         if (!controller.signal.aborted) {
-          setFetchState({ key: requestKey!, transcript: data, error: null });
+          setFetchState({ key: activeRequestKey, transcript: data, error: null });
         }
-      } catch (err) {
+      } catch (error) {
         if (controller.signal.aborted) return;
-        const message =
-          err instanceof ApiError || err instanceof Error
-            ? err.message
-            : "Failed to load transcript.";
-        setFetchState({ key: requestKey!, transcript: null, error: message });
+        setFetchState({
+          key: activeRequestKey,
+          transcript: null,
+          error: error instanceof Error ? error.message : "Failed to load transcript.",
+        });
       }
     }
-
     void load();
     return () => controller.abort();
   }, [lectureId, requestKey]);
 
-  const activeResult =
-    requestKey && fetchState?.key === requestKey ? fetchState : null;
-  const loading = Boolean(requestKey && activeResult === null);
-  const transcript = activeResult?.transcript ?? null;
-  const error = activeResult?.error ?? null;
+  const active = requestKey && fetchState?.key === requestKey ? fetchState : null;
+  const transcript = active?.transcript ?? null;
+  const loading = Boolean(requestKey && !active);
+  const filteredSegments = useMemo(() => {
+    if (!transcript) return [];
+    const normalized = query.trim().toLocaleLowerCase();
+    if (!normalized) return transcript.segments;
+    return transcript.segments.filter((segment) =>
+      segment.text.toLocaleLowerCase().includes(normalized),
+    );
+  }, [query, transcript]);
+
+  useEffect(() => {
+    if (!focusSegmentId || !transcript) return;
+    const element = document.getElementById(`transcript-segment-${focusSegmentId}`);
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focusSegmentId, transcript]);
 
   const handleCopy = async () => {
     if (!transcript) return;
     try {
       await navigator.clipboard.writeText(transcript.full_text);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard API may be unavailable on non-HTTPS contexts.
+      // The transcript remains selectable if the Clipboard API is unavailable.
     }
   };
 
   if (!lecture) {
     return (
-      <section
-        aria-label="Transcript viewer"
-        className="flex min-h-[320px] flex-col items-center justify-center rounded-2xl border border-zinc-200 bg-white p-10 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-      >
-        <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          Select a lecture to view its transcript
-        </p>
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          Choose a recording from the list or upload a new audio file.
+      <section className="border-y border-[#ded9d0] py-16 text-center" aria-label="Transcript">
+        <p className="font-serif text-2xl text-[#37332d]">Choose a lecture to begin reading.</p>
+        <p className="mt-2 text-sm text-[#777166]">
+          Your recordings and study material will appear here.
         </p>
       </section>
     );
   }
 
   const isBusy = lecture.status === "queued" || lecture.status === "processing";
-
   return (
-    <section
-      aria-label="Transcript viewer"
-      className="flex min-h-[320px] flex-col rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-        <div className="min-w-0 flex-1 space-y-1">
+    <section aria-label="Transcript" className="min-w-0">
+      <header className="flex flex-wrap items-start justify-between gap-5 border-b border-[#ded9d0] pb-5">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              {lecture.original_filename}
-            </h2>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#a75a3b]">
+              Original transcript
+            </p>
             <StatusBadge status={lecture.status} />
           </div>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            <span className="uppercase">{lecture.extension}</span>
-            <span aria-hidden="true">·</span>
+          <h3 className="mt-2 truncate font-serif text-3xl tracking-[-0.04em] text-[#24211d]">
+            {lecture.original_filename}
+          </h3>
+          <p className="mt-2 flex flex-wrap gap-x-2 text-xs text-[#777166]">
+            <span className="uppercase">{lecture.extension}</span><span>·</span>
             <span>{formatFileSize(lecture.file_size_bytes)}</span>
-            {lecture.duration_seconds !== null && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono">
-                  {formatTimestamp(lecture.duration_seconds)}
-                </span>
-              </>
-            )}
-            {lecture.language && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="uppercase">{lecture.language}</span>
-              </>
-            )}
-            {lecture.transcription_model && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono">{lecture.transcription_model}</span>
-              </>
-            )}
+            {lecture.duration_seconds !== null && <><span>·</span><span className="font-mono">{formatTimestamp(lecture.duration_seconds)}</span></>}
+            {lecture.language && <><span>·</span><span className="uppercase">{lecture.language}</span></>}
           </p>
         </div>
-
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap gap-2">
           {lecture.status === "completed" && transcript && (
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              {copied ? "Copied" : "Copy text"}
+            <button type="button" onClick={() => void handleCopy()} className="border border-[#d9d3c8] px-3 py-2 text-xs font-semibold uppercase tracking-[0.11em] text-[#514c44] hover:border-[#a75a3b] hover:text-[#8f432d]">
+              {copied ? "Copied" : "Copy transcript"}
             </button>
           )}
-
           {!isBusy && (
-            <button
-              type="button"
-              disabled={actionPending}
-              onClick={() => onStartTranscription(lecture.id)}
-              className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-            >
-              {actionPending
-                ? "Queuing…"
-                : lecture.status === "failed"
-                  ? "Retry transcription"
-                  : lecture.status === "completed"
-                    ? "Re-transcribe"
-                    : "Start transcription"}
+            <button type="button" disabled={actionPending} onClick={() => onStartTranscription(lecture.id)} className="bg-[#24211d] px-3 py-2 text-xs font-semibold uppercase tracking-[0.11em] text-[#fffdf8] hover:bg-[#a75a3b] disabled:cursor-wait disabled:opacity-60">
+              {actionPending ? "Queuing…" : lecture.status === "failed" ? "Retry transcription" : lecture.status === "completed" ? "Re-transcribe" : "Start transcription"}
             </button>
           )}
         </div>
-      </div>
+      </header>
 
-      {actionError && (
-        <div
-          role="alert"
-          className="mx-6 mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300"
-        >
-          {actionError}
-        </div>
-      )}
+      {actionError && <div role="alert" className="mt-5 border border-[#d7a28b] bg-[#fff5ee] px-4 py-3 text-sm text-[#7f351f]">{actionError}</div>}
 
-      <div className="flex-1 p-6">
-        {lecture.status === "uploaded" && (
-          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-6 text-center dark:border-zinc-800 dark:bg-zinc-950/40">
-            <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              Ready to transcribe
-            </p>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              Click <span className="font-medium">Start transcription</span> to queue
-              local MLX Whisper processing on Apple Silicon.
-            </p>
-          </div>
+      <div className="pt-7">
+        {lecture.status === "uploaded" && <StateMessage title="Ready to transcribe" detail="Start transcription when you are ready. Processing stays local to this machine." />}
+        {isBusy && <StateMessage title={lecture.status === "queued" ? "Queued for transcription" : "Transcribing this recording"} detail="This view checks for completion automatically. You can keep working elsewhere." />}
+        {lecture.status === "failed" && <StateMessage error title="Transcription did not complete" detail={lecture.error_message || "An error occurred while transcribing this recording."} />}
+        {lecture.status === "completed" && loading && <p className="py-12 font-serif text-xl text-[#625d54]">Opening transcript…</p>}
+        {lecture.status === "completed" && active?.error && <StateMessage error title="Transcript unavailable" detail={active.error} />}
+        {lecture.status === "completed" && transcript && !loading && !active?.error && (
+          <>
+            <div className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-[#ded9d0] pb-4">
+              <label className="block min-w-[min(100%,22rem)] flex-1"><span className="sr-only">Search transcript</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search transcript" className="w-full border-b border-[#b9b1a6] bg-transparent px-0 py-2 text-sm text-[#2b2925] outline-none placeholder:text-[#938b80] focus:border-[#a75a3b]" /></label>
+              <p className="text-xs text-[#777166]">{query ? `${filteredSegments.length} matching segment${filteredSegments.length === 1 ? "" : "s"}` : `${transcript.segments.length} timestamped segments`}</p>
+            </div>
+            {transcript.segments.length === 0 ? <p className="text-sm text-[#777166]">No speech segments were detected in this recording.</p> : filteredSegments.length === 0 ? <p className="border-l-2 border-[#d8b59a] pl-4 text-sm text-[#625d54]">No transcript segment matches “{query}”.</p> : <ol className="space-y-1">{filteredSegments.map((segment) => <li id={`transcript-segment-${segment.id}`} key={segment.id} className={`grid scroll-mt-8 grid-cols-[4.5rem_1fr] gap-4 border-l-2 px-4 py-4 transition-colors ${focusSegmentId === segment.id ? "border-[#a75a3b] bg-[#f7eee5]" : "border-transparent hover:border-[#d9d3c8] hover:bg-[#fbfaf7]"}`}><time className="pt-0.5 font-mono text-xs tabular-nums text-[#8c8377]">{formatTimestamp(segment.start_time)}</time><div>{segment.speaker && <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a75a3b]">{segment.speaker}</p>}<p className="text-[15px] leading-7 text-[#37332d]">{segment.text}</p></div></li>)}</ol>}
+          </>
         )}
-
-        {(lecture.status === "queued" || lecture.status === "processing") && (
-          <div className="rounded-xl border border-amber-200/70 bg-amber-50/60 p-6 text-center dark:border-amber-900/60 dark:bg-amber-950/30">
-            <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
-              {lecture.status === "queued"
-                ? "Queued for local transcription…"
-                : "Transcribing audio with MLX Whisper…"}
-            </p>
-            <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
-              This page checks for updates automatically. You can keep uploading or
-              browsing other lectures while it runs.
-            </p>
-          </div>
-        )}
-
-        {lecture.status === "failed" && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50/80 p-5 dark:border-red-900/70 dark:bg-red-950/40"
-          >
-            <p className="text-sm font-semibold text-red-800 dark:text-red-200">
-              Transcription failed
-            </p>
-            <p className="mt-1.5 text-xs leading-relaxed text-red-700 dark:text-red-300">
-              {lecture.error_message ||
-                "An error occurred while transcribing this lecture."}
-            </p>
-          </div>
-        )}
-
-        {lecture.status === "completed" && loading && (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            Loading transcript…
-          </p>
-        )}
-
-        {lecture.status === "completed" && error && (
-          <p
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300"
-          >
-            {error}
-          </p>
-        )}
-
-        {lecture.status === "completed" &&
-          !loading &&
-          !error &&
-          transcript &&
-          (transcript.segments.length === 0 ? (
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              No speech segments were detected in this recording.
-            </p>
-          ) : (
-            <ol className="space-y-3">
-              {transcript.segments.map((segment) => (
-                <li
-                  key={segment.id}
-                  className="grid grid-cols-[auto_1fr] items-baseline gap-4 rounded-lg px-2 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
-                >
-                  <span className="font-mono text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
-                    {formatTimestamp(segment.start_time)}
-                  </span>
-                  <div className="space-y-0.5">
-                    {segment.speaker && (
-                      <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                        {segment.speaker}
-                      </span>
-                    )}
-                    <p className="text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">
-                      {segment.text}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          ))}
       </div>
     </section>
   );
+}
+
+function StateMessage({ title, detail, error = false }: { title: string; detail: string; error?: boolean }) {
+  return <div className={`border-l-2 px-5 py-4 ${error ? "border-[#b64e34] bg-[#fff5ee]" : "border-[#d8b59a] bg-[#f8f2e9]"}`}><p className={`font-serif text-xl ${error ? "text-[#7f351f]" : "text-[#3f3a33]"}`}>{title}</p><p className={`mt-2 text-sm leading-6 ${error ? "text-[#7f351f]" : "text-[#625d54]"}`}>{detail}</p></div>;
 }

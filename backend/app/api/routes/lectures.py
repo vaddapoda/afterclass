@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 
+from app.schemas.analysis import LectureAnalysisListResponse, LectureAnalysisResponse
 from app.schemas.lecture import (
     DeleteLectureResponse,
     LectureListResponse,
@@ -13,6 +14,7 @@ from app.schemas.lecture import (
     TranscriptResponse,
     TranscriptSegmentResponse,
 )
+from app.services.intelligence.analysis import LectureAnalysisService
 from app.services.lectures import LectureService
 
 router = APIRouter(prefix="/lectures", tags=["lectures"])
@@ -24,6 +26,17 @@ def get_lecture_service(request: Request) -> LectureService:
 
 
 LectureServiceDep = Annotated[LectureService, Depends(get_lecture_service)]
+
+
+def get_lecture_analysis_service(request: Request) -> LectureAnalysisService:
+    """Resolve the shared analysis service attached to FastAPI app state."""
+    return request.app.state.lecture_analysis_service
+
+
+LectureAnalysisServiceDep = Annotated[
+    LectureAnalysisService,
+    Depends(get_lecture_analysis_service),
+]
 
 
 @router.post(
@@ -108,6 +121,60 @@ async def get_transcript(lecture_id: str, service: LectureServiceDep) -> Transcr
         segments=segment_dtos,
         full_text=full_text,
     )
+
+
+@router.post(
+    "/{lecture_id}/analysis",
+    response_model=LectureAnalysisResponse,
+    status_code=HTTPStatus.CREATED,
+    summary="Generate source-grounded lecture analysis",
+    description=(
+        "Generates and persists a new immutable analysis run from a completed transcript. "
+        "Each source timestamp is derived from cited transcript segments."
+    ),
+)
+async def create_analysis(
+    lecture_id: str,
+    service: LectureAnalysisServiceDep,
+) -> LectureAnalysisResponse:
+    return await service.create_analysis(lecture_id)
+
+
+@router.get(
+    "/{lecture_id}/analysis",
+    response_model=LectureAnalysisResponse,
+    summary="Get latest source-grounded lecture analysis",
+)
+async def get_latest_analysis(
+    lecture_id: str,
+    service: LectureAnalysisServiceDep,
+) -> LectureAnalysisResponse:
+    return await service.get_latest_analysis(lecture_id)
+
+
+@router.get(
+    "/{lecture_id}/analyses",
+    response_model=LectureAnalysisListResponse,
+    summary="List immutable lecture-analysis runs",
+)
+async def list_analyses(
+    lecture_id: str,
+    service: LectureAnalysisServiceDep,
+) -> LectureAnalysisListResponse:
+    return await service.list_analyses(lecture_id)
+
+
+@router.get(
+    "/{lecture_id}/analyses/{analysis_id}",
+    response_model=LectureAnalysisResponse,
+    summary="Get one immutable lecture-analysis run",
+)
+async def get_analysis(
+    lecture_id: str,
+    analysis_id: str,
+    service: LectureAnalysisServiceDep,
+) -> LectureAnalysisResponse:
+    return await service.get_analysis(lecture_id, analysis_id)
 
 
 @router.delete(

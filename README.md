@@ -2,15 +2,16 @@
 
 **Afterclass** is a voice-first AI learning companion designed to help students turn lectures and study materials into an interactive knowledge base—supporting lecture recording/upload, transcripts, structured notes, voice Q&A, quizzes, and flashcards.
 
-> **Current status:** Phase 2 — **Lecture Audio Ingestion & Local Transcription**. Upload MP3/WAV/M4A/WebM recordings, store them safely on disk with SQLite metadata, run local MLX Whisper transcription in the background, monitor job status, and view timestamped transcripts. RAG, embeddings, AI notes, voice chat, and quizzes are deferred to later phases. See [docs/architecture.md](docs/architecture.md) for the full design and roadmap.
+> **Current status:** Phases 1–3 are implemented in the current working tree. Afterclass supports local lecture-audio ingestion and transcription, timestamp-preserving transcript chunking, Ollama-backed structured lecture analysis, validated transcript citations, immutable analysis history, and an integrated learning workspace. Document retrieval, grounded Q&A, voice interaction, and revision tools remain future phases. See [docs/architecture.md](docs/architecture.md) for the architecture and roadmap.
 
 ## Tech Stack
 
 - **Frontend:** Next.js (App Router), React, TypeScript, Tailwind CSS
 - **Backend:** Python 3.12, FastAPI, Pydantic v2, Uvicorn
-- **Storage & Metadata (Phase 2):** Local filesystem (`storage/audio/`) + async SQLite (`storage/afterclass.db` via `aiosqlite` behind a swappable `LectureRepository` interface)
-- **Speech Transcription (Phase 2):** Local MLX Whisper (`mlx-whisper` optional extra, Apple Silicon Metal GPU)
-- **Planned AI / Data:** Sentence Transformers, provider-independent LLM layer, Qdrant, PostgreSQL, Docker (and Redis + Celery later)
+- **Storage & Metadata:** Local filesystem + async SQLite (`aiosqlite`) behind a `LectureRepository` protocol
+- **Speech Transcription:** Local MLX Whisper (`mlx-whisper` optional extra, Apple Silicon)
+- **Lecture Intelligence:** Provider-independent LLM interface with an Ollama adapter; versioned prompts and Pydantic-validated, transcript-grounded analysis
+- **Planned AI / Data:** Document ingestion, embeddings, retrieval, voice interaction, quizzes, flashcards, and production deployment
 
 ## Project Structure
 
@@ -20,18 +21,18 @@ Afterclass/
 │   ├── app/
 │   │   ├── api/          # Versioned API router and route handlers (health, lectures)
 │   │   ├── core/         # Config (pydantic-settings), logging, error handling
-│   │   ├── models/       # Domain entities (Lecture, LectureStatus, TranscriptSegment)
+│   │   ├── models/       # Domain entities (lectures, transcript segments, analysis runs)
 │   │   ├── processors/   # Audio validation, filename sanitization, ffprobe probing
 │   │   ├── repositories/ # LectureRepository protocol + SQLite implementation
 │   │   ├── schemas/      # Pydantic request/response DTOs
-│   │   ├── services/     # Storage, lecture service, job runner, STT providers
+│   │   ├── services/     # Storage, lecture jobs, STT and LLM providers, intelligence
 │   │   └── main.py       # FastAPI application factory & lifespan hooks
 │   ├── tests/            # Pytest suite (mocked STT, isolated temp storage)
 │   └── pyproject.toml    # Dependencies, optional [mlx] extra, pytest, and ruff config
 ├── frontend/             # Next.js + TypeScript + Tailwind CSS app
 │   └── src/
 │       ├── app/          # App Router pages, layout, global styles
-│       ├── components/   # Audio upload, lecture list, transcript viewer, API status
+│       ├── components/   # Upload, library/workspace, transcript and analysis views
 │       └── lib/          # Public config, typed API client (with upload progress), formatters
 ├── docs/
 │   └── architecture.md   # Architecture, data flows, and roadmap
@@ -114,6 +115,10 @@ NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
    - Get lecture metadata/status: `GET /api/v1/lectures/{lecture_id}`
    - Start or retry transcription: `POST /api/v1/lectures/{lecture_id}/transcribe`
    - Get timestamped transcript: `GET /api/v1/lectures/{lecture_id}/transcript`
+   - Generate a new analysis run: `POST /api/v1/lectures/{lecture_id}/analysis`
+   - Get latest analysis: `GET /api/v1/lectures/{lecture_id}/analysis`
+   - List analysis history: `GET /api/v1/lectures/{lecture_id}/analyses`
+   - Get a specific analysis run: `GET /api/v1/lectures/{lecture_id}/analyses/{analysis_id}`
    - Delete lecture & local file: `DELETE /api/v1/lectures/{lecture_id}`
    - Interactive OpenAPI docs (non-production): `http://127.0.0.1:8000/docs`
 
@@ -141,7 +146,7 @@ NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
    npm run dev
    ```
 
-   Open http://localhost:3000. The foundation page checks `GET /api/v1/health` and degrades gracefully when the backend is not running.
+   Open http://localhost:3000. The workspace uses the versioned API for lecture uploads, transcription status, transcripts, and analysis history.
 
 3. **Type-check, lint, and build:**
 
