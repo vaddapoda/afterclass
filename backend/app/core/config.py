@@ -30,6 +30,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    llm_provider: str = "ollama"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "mimo-v2.6:latest"
+    ollama_timeout: float = 300.0
+
     # Application
     app_name: str = Field(default="Afterclass API", description="Human-readable service name.")
     app_version: str = Field(default="0.1.0", description="Semantic version of the backend API.")
