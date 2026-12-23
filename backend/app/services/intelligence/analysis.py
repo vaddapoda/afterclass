@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from datetime import UTC, datetime
 from http import HTTPStatus
 from uuid import uuid4
@@ -48,6 +49,8 @@ from app.services.intelligence.prompts import (
     build_lecture_analysis_prompt,
 )
 from app.services.llm.base import LLMError, LLMProvider
+
+logger = logging.getLogger(__name__)
 
 
 class LectureAnalysisService:
@@ -185,7 +188,22 @@ class LectureAnalysisService:
         try:
             payload = json.loads(raw_content)
             draft = LectureAnalysisDraft.model_validate(payload)
-        except (json.JSONDecodeError, ValidationError) as exc:
+        except json.JSONDecodeError as exc:
+            logger.warning(
+                "LLM analysis returned invalid JSON: %s (position=%s)",
+                exc.msg,
+                exc.pos,
+            )
+            raise AppError(
+                "The language model returned an invalid structured analysis; no result was saved.",
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                code="invalid_analysis_output",
+            ) from exc
+        except ValidationError as exc:
+            logger.warning(
+                "LLM analysis schema validation failed: %s",
+                exc.errors(include_input=False),
+            )
             raise AppError(
                 "The language model returned an invalid structured analysis; no result was saved.",
                 status_code=HTTPStatus.UNPROCESSABLE_ENTITY,

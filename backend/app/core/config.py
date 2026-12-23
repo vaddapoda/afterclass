@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     ollama_model: str = "mimo-v2.6:latest"
     ollama_timeout: float = 300.0
 
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_timeout: float = 300.0
+
     # Application
     app_name: str = Field(default="Afterclass API", description="Human-readable service name.")
     app_version: str = Field(default="0.1.0", description="Semantic version of the backend API.")
