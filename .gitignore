@@ -31,3 +31,7 @@ storage/*
 
 # Logs
 *.log
+
+# Runtime storage (audio, databases, and SQLite files)
+**/storage/*
+!**/storage/.gitkeep

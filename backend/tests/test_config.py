@@ -40,3 +40,21 @@ def test_production_flag() -> None:
     settings = Settings(_env_file=None, app_env="production")
 
     assert settings.is_production is True
+
+
+def test_whisper_language_and_initial_prompt_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    defaults = Settings(_env_file=None)
+    assert defaults.whisper_language is None
+    assert defaults.whisper_initial_prompt is None
+
+    monkeypatch.setenv("WHISPER_LANGUAGE", "  en  ")
+    monkeypatch.setenv("WHISPER_INITIAL_PROMPT", "   ")
+    blank_prompt = Settings(_env_file=None)
+    assert blank_prompt.whisper_language == "en"
+    assert blank_prompt.whisper_initial_prompt is None
+
+    monkeypatch.setenv("WHISPER_INITIAL_PROMPT", "  Key terms: eigenfaces, PCA.  ")
+    with_prompt = Settings(_env_file=None)
+    assert with_prompt.whisper_initial_prompt == "Key terms: eigenfaces, PCA."

@@ -13,7 +13,13 @@ from app.api.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
+from app.repositories.base import LectureRepository
+from app.repositories.sqlite import SQLiteLectureRepository
 from app.schemas.health import LivenessResponse
+from app.services.lectures import LectureService, TranscriptionJobRunner
+from app.services.storage import AudioStorageService
+from app.services.transcription.base import TranscriptionProvider
+from app.services.transcription.factory import build_transcription_provider
 
 logger = logging.getLogger(__name__)
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -23,24 +29,64 @@ REQUEST_ID_HEADER = "X-Request-ID"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage startup and shutdown lifecycle hooks for the application."""
     settings: Settings = app.state.settings
+    repository: LectureRepository = app.state.lecture_repository
+    storage: AudioStorageService = app.state.audio_storage
+    job_runner: TranscriptionJobRunner = app.state.job_runner
+
+    storage.ensure_base_dir()
+    await repository.initialize()
+    await job_runner.start()
+
     logger.info(
-        "Starting %s v%s (env=%s)",
+        "Starting %s v%s (env=%s, db=%s)",
         settings.app_name,
         settings.app_version,
         settings.app_env,
+        settings.resolved_database_path,
     )
-    yield
-    logger.info("Shutting down %s", settings.app_name)
+    try:
+        yield
+    finally:
+        await job_runner.stop()
+        await repository.close()
+        logger.info("Shutting down %s", settings.app_name)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    repository: LectureRepository | None = None,
+    transcription_provider: TranscriptionProvider | None = None,
+) -> FastAPI:
     """Create and configure a FastAPI application instance.
 
-    Accepting an optional ``Settings`` object makes it straightforward to spin
-    up isolated app instances in automated tests.
+    Accepting optional ``settings``, ``repository``, and ``transcription_provider``
+    arguments makes it straightforward to inject fakes in automated tests.
     """
     resolved_settings = settings or get_settings()
     configure_logging(level=resolved_settings.log_level, log_format=resolved_settings.log_format)
+
+    lecture_repository = repository or SQLiteLectureRepository(
+        resolved_settings.resolved_database_path
+    )
+    audio_storage = AudioStorageService(
+        resolved_settings.resolved_audio_storage_dir,
+        max_upload_size_bytes=resolved_settings.max_upload_size_bytes,
+        chunk_size_bytes=resolved_settings.upload_chunk_size_bytes,
+    )
+    stt_provider = transcription_provider or build_transcription_provider(resolved_settings)
+    job_runner = TranscriptionJobRunner(
+        repository=lecture_repository,
+        storage=audio_storage,
+        provider=stt_provider,
+        default_language=resolved_settings.whisper_language,
+    )
+    lecture_service = LectureService(
+        settings=resolved_settings,
+        repository=lecture_repository,
+        storage=audio_storage,
+        job_runner=job_runner,
+    )
 
     app = FastAPI(
         title=resolved_settings.app_name,
@@ -51,6 +97,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc" if not resolved_settings.is_production else None,
     )
     app.state.settings = resolved_settings
+    app.state.lecture_repository = lecture_repository
+    app.state.audio_storage = audio_storage
+    app.state.transcription_provider = stt_provider
+    app.state.job_runner = job_runner
+    app.state.lecture_service = lecture_service
 
     # Ensure tests and routes calling Depends(get_settings) receive the injected settings.
     if settings is not None:

@@ -2,13 +2,15 @@
 
 **Afterclass** is a voice-first AI learning companion designed to help students turn lectures and study materials into an interactive knowledge base—supporting lecture recording/upload, transcripts, structured notes, voice Q&A, quizzes, and flashcards.
 
-> **Current status:** Phase 1 — **Foundation**. This repository currently provides a clean, tested modular-monolith baseline for the FastAPI backend and Next.js frontend. Feature work (transcription, RAG, voice Q&A, quizzes, flashcards) is intentionally deferred to later phases. See [docs/architecture.md](docs/architecture.md) for the full design and roadmap.
+> **Current status:** Phase 2 — **Lecture Audio Ingestion & Local Transcription**. Upload MP3/WAV/M4A/WebM recordings, store them safely on disk with SQLite metadata, run local MLX Whisper transcription in the background, monitor job status, and view timestamped transcripts. RAG, embeddings, AI notes, voice chat, and quizzes are deferred to later phases. See [docs/architecture.md](docs/architecture.md) for the full design and roadmap.
 
 ## Tech Stack
 
 - **Frontend:** Next.js (App Router), React, TypeScript, Tailwind CSS
 - **Backend:** Python 3.12, FastAPI, Pydantic v2, Uvicorn
-- **Planned AI / Data:** MLX Whisper / Whisper, Sentence Transformers, provider-independent LLM layer, Qdrant, PostgreSQL, Docker (and Redis + Celery later)
+- **Storage & Metadata (Phase 2):** Local filesystem (`storage/audio/`) + async SQLite (`storage/afterclass.db` via `aiosqlite` behind a swappable `LectureRepository` interface)
+- **Speech Transcription (Phase 2):** Local MLX Whisper (`mlx-whisper` optional extra, Apple Silicon Metal GPU)
+- **Planned AI / Data:** Sentence Transformers, provider-independent LLM layer, Qdrant, PostgreSQL, Docker (and Redis + Celery later)
 
 ## Project Structure
 
@@ -16,24 +18,25 @@
 Afterclass/
 ├── backend/              # Python 3.12 FastAPI modular monolith
 │   ├── app/
-│   │   ├── api/          # Versioned API router and route handlers
+│   │   ├── api/          # Versioned API router and route handlers (health, lectures)
 │   │   ├── core/         # Config (pydantic-settings), logging, error handling
-│   │   ├── models/       # Future domain & persistence models
-│   │   ├── processors/   # Future ingestion & transcription processors
+│   │   ├── models/       # Domain entities (Lecture, LectureStatus, TranscriptSegment)
+│   │   ├── processors/   # Audio validation, filename sanitization, ffprobe probing
+│   │   ├── repositories/ # LectureRepository protocol + SQLite implementation
 │   │   ├── schemas/      # Pydantic request/response DTOs
-│   │   ├── services/     # Future business logic & provider interfaces
-│   │   └── main.py       # FastAPI application factory & entrypoint
-│   ├── tests/            # Pytest suite
-│   └── pyproject.toml    # Dependencies, pytest, and ruff configuration
+│   │   ├── services/     # Storage, lecture service, job runner, STT providers
+│   │   └── main.py       # FastAPI application factory & lifespan hooks
+│   ├── tests/            # Pytest suite (mocked STT, isolated temp storage)
+│   └── pyproject.toml    # Dependencies, optional [mlx] extra, pytest, and ruff config
 ├── frontend/             # Next.js + TypeScript + Tailwind CSS app
 │   └── src/
 │       ├── app/          # App Router pages, layout, global styles
-│       ├── components/   # Reusable UI components
-│       └── lib/          # Public config & typed API client helpers
+│       ├── components/   # Audio upload, lecture list, transcript viewer, API status
+│       └── lib/          # Public config, typed API client (with upload progress), formatters
 ├── docs/
 │   └── architecture.md   # Architecture, data flows, and roadmap
 ├── infrastructure/       # Planned Docker / Compose definitions
-├── storage/              # Local dev storage (git-ignored contents)
+├── storage/              # Local audio uploads & SQLite DB (git-ignored contents)
 └── .env.example          # Environment variable template
 ```
 
@@ -41,6 +44,8 @@ Afterclass/
 
 - **Python 3.12+** (a `.venv` is expected at the repo root)
 - **Node.js 20+** and **npm**
+- **`ffmpeg` and `ffprobe`** (e.g. `brew install ffmpeg`) — required by MLX Whisper to decode audio and by Afterclass to detect duration
+- **Apple Silicon Mac** for local MLX Whisper inference
 
 ## Configuration
 
@@ -51,6 +56,21 @@ cp .env.example .env
 ```
 
 The backend loads variables from the process environment first, then falls back to the repository root `.env` file.
+
+### Whisper model downloads & sizes
+
+Automatic model downloads are **disabled by default** (`WHISPER_ALLOW_MODEL_DOWNLOAD=false`) so Afterclass never downloads multi-GB weights unexpectedly. Before running real transcription:
+
+1. Choose a model in `.env` (`WHISPER_MODEL`):
+   - `mlx-community/whisper-tiny` (~75 MB) — fastest, good for smoke testing
+   - `mlx-community/whisper-base` (~145 MB)
+   - `mlx-community/whisper-small` (~460 MB)
+   - `mlx-community/whisper-medium` (~1.5 GB)
+   - `mlx-community/whisper-large-v3-turbo` (~1.6 GB) — default, strong accuracy on Apple Silicon
+2. Either set `WHISPER_ALLOW_MODEL_DOWNLOAD=true` to download the weights once into `~/.cache/huggingface/hub` on first transcription, or point `WHISPER_MODEL` to a local model directory.
+3. Optional transcription tuning in `.env`:
+   - `WHISPER_LANGUAGE=en` — forces English decoding (skips auto-detection on the first 30 seconds). Leave commented to auto-detect.
+   - `WHISPER_INITIAL_PROMPT=` — empty by default; forwarded to MLX Whisper only when non-empty. Later, this can be populated with course-specific vocabulary, proper nouns, or acronyms (for example, key terms from a syllabus or lecture title) to improve recognition accuracy.
 
 For the frontend, if you want to customize the backend API URL, create `frontend/.env.local`:
 
@@ -67,7 +87,13 @@ NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
    source .venv/bin/activate
    ```
 
-2. **Install backend and dev dependencies:**
+2. **Install backend and dev dependencies** (add `mlx` on Apple Silicon for real local transcription):
+
+   ```bash
+   pip install -e "./backend[dev,mlx]"
+   ```
+
+   For lightweight environments or CI without MLX Whisper:
 
    ```bash
    pip install -e "./backend[dev]"
@@ -81,11 +107,17 @@ NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
    ```
 
    Endpoints:
-   - Liveness probe: http://127.0.0.1:8000/health
-   - API health check: http://127.0.0.1:8000/api/v1/health
-   - Interactive OpenAPI docs (non-production): http://127.0.0.1:8000/docs
+   - Liveness probe: `GET http://127.0.0.1:8000/health`
+   - API health check: `GET http://127.0.0.1:8000/api/v1/health`
+   - Upload lecture audio: `POST /api/v1/lectures` (optional `?auto_transcribe=true`)
+   - List lectures: `GET /api/v1/lectures`
+   - Get lecture metadata/status: `GET /api/v1/lectures/{lecture_id}`
+   - Start or retry transcription: `POST /api/v1/lectures/{lecture_id}/transcribe`
+   - Get timestamped transcript: `GET /api/v1/lectures/{lecture_id}/transcript`
+   - Delete lecture & local file: `DELETE /api/v1/lectures/{lecture_id}`
+   - Interactive OpenAPI docs (non-production): `http://127.0.0.1:8000/docs`
 
-4. **Run tests and linting:**
+4. **Run tests and linting** (tests mock the STT provider and use isolated temp directories):
 
    ```bash
    pytest backend

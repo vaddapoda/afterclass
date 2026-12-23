@@ -156,10 +156,20 @@ Providers will be selected purely through environment configuration and construc
 
 ---
 
-## 8. Evolution Roadmap
+## 8. Phase 2 Implementation Notes (Audio Ingestion & Local Transcription)
 
-1. **Phase 1 — Foundation (current):** Repo structure, FastAPI backend skeleton, health endpoints, config/logging/error handling, Next.js + TypeScript + Tailwind frontend shell, architecture docs, automated tests.
-2. **Phase 2 — Data & Docker:** Docker Compose for PostgreSQL + Qdrant, SQLAlchemy async models, Alembic migrations, repository layer, readiness checks in `/api/v1/health`.
-3. **Phase 3 — Ingestion & Transcription:** Course/lecture CRUD, file upload pipeline, `TranscriptionProvider` (MLX Whisper default on Apple Silicon), structured transcript viewer.
+- **Metadata persistence:** `app/repositories/base.py` defines the async `LectureRepository` `Protocol`. Phase 2 uses `SQLiteLectureRepository` (`aiosqlite` with WAL mode, `PRAGMA foreign_keys = ON`, and `ON DELETE CASCADE` on `transcript_segments`). Migrating to PostgreSQL later requires adding a `PostgresLectureRepository` without changing routes or services.
+- **Safe streaming uploads:** `AudioStorageService` streams multipart uploads to disk in configurable chunks (`UPLOAD_CHUNK_SIZE_BYTES`, default 1 MB), enforces `MAX_UPLOAD_SIZE_BYTES` mid-stream, cleans up partial files on any failure, stores files exclusively as `<lecture_id>.<ext>`, and guards all path operations against traversal.
+- **Provider-independent STT:** `TranscriptionProvider` (`app/services/transcription/base.py`) defines a minimal sync contract offloaded via `asyncio.to_thread`. `MLXWhisperProvider` caches the loaded model inside MLX's `ModelHolder` across requests, serializes GPU inference with a lock, resolves Homebrew `ffmpeg` when missing from `PATH`, refuses automatic model downloads unless `WHISPER_ALLOW_MODEL_DOWNLOAD=true`, and never falls back to a cloud API.
+- **Language & initial prompt:** `WHISPER_LANGUAGE` (set to `en` in local `.env`, configurable via env) avoids auto-detection overhead/misdetection. Optional `WHISPER_INITIAL_PROMPT` is empty by default and forwarded only when configured so future course metadata can supply domain-specific vocabulary, proper nouns, and acronyms without hardcoding terminology.
+- **Performance instrumentation:** `MLXWhisperProvider` measures `model_load_seconds`, `model_cache_hit`, and GPU-synchronized `inference_seconds` (`mx.synchronize()`) using `time.perf_counter()`. `TranscriptionJobRunner` additionally tracks `total_job_seconds` and computes Real-Time Factor (`inference_seconds / audio_duration_seconds`, safely returning `None` for missing/zero duration), emitting structured logs (`lecture_id`, `model`, `audio_duration_seconds`, `inference_seconds`, `model_load_seconds`, `model_cache_hit`, `total_job_seconds`, `rtf`) without exposing local paths or internal metrics via HTTP responses.
+- **Background jobs:** `TranscriptionJobRunner` processes jobs sequentially via a single-worker `asyncio.Queue` started in FastAPI's `lifespan` (preventing concurrent Metal GPU contention on unified memory). Job statuses (`uploaded` → `queued` → `processing` → `completed` / `failed`) persist in SQLite, and any jobs left in `queued`/`processing` across a restart are automatically marked `failed` on startup so users can retry them.
+- **Diarisation & diagnostics readiness:** `TranscriptSegment` includes a nullable `speaker` field, a stable zero-based `segment_index`, and nullable raw decoder diagnostics (`avg_logprob`, `no_speech_prob`, `compression_ratio`) persisted in SQLite via an additive schema migration. These raw values are intentionally kept internal for future confidence analysis so the existing transcript API and frontend remain unchanged.
+
+## 9. Evolution Roadmap
+
+1. **Phase 1 — Foundation (complete):** Repo structure, FastAPI backend skeleton, health endpoints, config/logging/error handling, Next.js + TypeScript + Tailwind frontend shell, architecture docs, automated tests.
+2. **Phase 2 — Lecture Audio Ingestion & Local Transcription (complete):** Streaming upload API, SQLite repository abstraction, `MLXWhisperProvider`, sequential background job runner, timestamped transcript model, and Next.js upload/status/transcript workspace.
+3. **Phase 3 — PostgreSQL, Docker & Course Organization:** Docker Compose for PostgreSQL + Qdrant, `PostgresLectureRepository` + Alembic migrations, readiness checks in `/api/v1/health`, course/lecture grouping.
 4. **Phase 4 — Embeddings, RAG & Voice Q&A:** Chunking, Sentence Transformers embeddings, Qdrant indexing, `LLMProvider` abstraction, grounded chat & voice Q&A with timestamp citations.
-5. **Phase 5 — Study Artifacts & Scaling:** Notes, quizzes, flashcards with structured Pydantic outputs; introduce Redis + Celery workers for resilient background processing.
+5. **Phase 5 — Study Artifacts & Scaling:** Notes, quizzes, flashcards with structured Pydantic outputs; introduce Redis + Celery workers for resilient multi-worker background processing.

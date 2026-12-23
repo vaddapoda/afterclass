@@ -49,10 +49,72 @@ class Settings(BaseSettings):
     log_level: LogLevel = Field(default="INFO", description="Root application log level.")
     log_format: LogFormat = Field(default="console", description="Log output format.")
 
-    # Local storage (used by future ingestion features)
+    # Local storage (used by lecture ingestion and SQLite metadata)
     storage_dir: Path = Field(
         default=REPO_ROOT / "storage",
         description="Base directory for local file storage during development.",
+    )
+    database_path: Path | None = Field(
+        default=None,
+        description="SQLite database file path (defaults to <storage_dir>/afterclass.db).",
+    )
+    audio_storage_dir: Path | None = Field(
+        default=None,
+        description="Directory for uploaded lecture audio (defaults to <storage_dir>/audio).",
+    )
+
+    # Audio upload constraints
+    max_upload_size_mb: int = Field(
+        default=250,
+        ge=1,
+        le=2048,
+        description="Maximum allowed uploaded audio file size in megabytes.",
+    )
+    upload_chunk_size_bytes: int = Field(
+        default=1024 * 1024,
+        ge=65536,
+        le=16 * 1024 * 1024,
+        description="Streaming chunk size in bytes used when writing uploads to disk.",
+    )
+    allowed_audio_extensions: Annotated[list[str], NoDecode] = Field(
+        default=["mp3", "wav", "m4a", "webm"],
+        description="Allowed audio file extensions (without leading dot).",
+    )
+
+    # Transcription (local MLX Whisper on Apple Silicon)
+    stt_provider: Literal["mlx_whisper"] = Field(
+        default="mlx_whisper",
+        description="Active speech-to-text provider implementation.",
+    )
+    whisper_model: str = Field(
+        default="mlx-community/whisper-large-v3-turbo",
+        description="Hugging Face repo or local path for the MLX Whisper model.",
+    )
+    whisper_allow_model_download: bool = Field(
+        default=False,
+        description=(
+            "Allow automatic download of Whisper weights from Hugging Face Hub when missing. "
+            "Disabled by default to prevent unexpected multi-GB downloads."
+        ),
+    )
+    whisper_language: str | None = Field(
+        default=None,
+        description="Optional ISO 639-1 language code for Whisper (None auto-detects).",
+    )
+    whisper_initial_prompt: str | None = Field(
+        default=None,
+        description=(
+            "Optional initial prompt passed to Whisper to bias recognition toward "
+            "domain or course-specific vocabulary. Left empty by default."
+        ),
+    )
+    ffmpeg_path: str | None = Field(
+        default=None,
+        description="Optional explicit path to the ffmpeg executable.",
+    )
+    ffprobe_path: str | None = Field(
+        default=None,
+        description="Optional explicit path to the ffprobe executable.",
     )
 
     @field_validator("cors_origins", mode="before")
@@ -87,6 +149,50 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return value.strip().upper()
         return value
+
+    @field_validator("allowed_audio_extensions", mode="before")
+    @classmethod
+    def parse_allowed_audio_extensions(cls, value: object) -> object:
+        """Allow ALLOWED_AUDIO_EXTENSIONS to be CSV or JSON list and normalize lowercase."""
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if stripped.startswith("["):
+                parsed = json.loads(stripped)
+                if not isinstance(parsed, list):
+                    raise ValueError("ALLOWED_AUDIO_EXTENSIONS JSON value must be a list.")
+                items = [str(item) for item in parsed]
+            else:
+                items = stripped.split(",")
+            return [item.strip().lower().lstrip(".") for item in items if item.strip()]
+        if isinstance(value, list):
+            return [str(item).strip().lower().lstrip(".") for item in value if str(item).strip()]
+        return value
+
+    @field_validator("whisper_language", "whisper_initial_prompt", mode="before")
+    @classmethod
+    def normalize_optional_str(cls, value: object) -> object:
+        """Convert blank strings to None for optional string settings."""
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @property
+    def resolved_database_path(self) -> Path:
+        """Return the effective SQLite database file path."""
+        return self.database_path or (self.storage_dir / "afterclass.db")
+
+    @property
+    def resolved_audio_storage_dir(self) -> Path:
+        """Return the effective directory for uploaded lecture audio files."""
+        return self.audio_storage_dir or (self.storage_dir / "audio")
+
+    @property
+    def max_upload_size_bytes(self) -> int:
+        """Return the upload size limit in bytes."""
+        return self.max_upload_size_mb * 1024 * 1024
 
     @property
     def is_production(self) -> bool:
